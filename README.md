@@ -26,3 +26,11 @@ Specify build as the public directory
 Deploy the app: firebase deploy
 License
 This project is licensed under the MIT License - see the LICENSE file for details.
+
+## Tests
+
+- `npm test` runs the balance engine and money helper tests (`src/lib`).
+- `cd firestore-tests && npm install && npm test` checks `firestore.rules` in the local Firestore emulator (needs Java). It never touches the live project.
+- `docs/SMOKE_TEST.md` is the checklist to run by hand before merging any change.
+- On Node 17 or newer, `npm start` and `npm run build` need `NODE_OPTIONS=--openssl-legacy-provider` until the build tooling is upgraded.
+
