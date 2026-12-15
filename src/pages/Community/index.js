@@ -10,6 +10,7 @@ import { AuthContext } from '../../components/Authentication/AuthProvider';
 import { DataContext } from '../../components/Authentication/DataProvider';
 import Loader from '../../components/Loader';
 import { db } from '../../utils/firebase';
+import { nameOf } from '../../services/users';
 
 const Community = () => {
     const { user } = useContext(AuthContext);
@@ -119,7 +120,7 @@ const Community = () => {
         <Container style={{ width: '60%' }}>
             {user && Object.keys(users).length !== 0 && (
                 <Box style={{ display: 'flex', justifyContent: 'space-around' }}>
-                    <Avatar name={users[user.uid].name} />
+                    <Avatar name={nameOf(users, user.uid)} />
                     <BTN variant='filled' style={{ width: '90%', borderRadius: '50px', justifyContent: 'flex-start', border: '2px solid gray' }} onClick={handleShowAdd} focusBorderColor='lime' placeholder='Write a post' size='lg'>
                         <CreateRoundedIcon /> Write a post
                     </BTN>
@@ -234,7 +235,7 @@ const Community = () => {
                     <Card.Body>
                         {Object.keys(users).length !== 0 && (
                             <Card.Title>
-                                {users[post.data.authorId].name}
+                                {nameOf(users, post.data.authorId)}
                                 {' '}
                                 <Badge borderRadius={'50px'} variant='outline' colorScheme={'green'}>{post.data.groupTitle}</Badge>
                             </Card.Title>
@@ -251,7 +252,7 @@ const Community = () => {
                     <ListGroup className="list-group-flush">
                         {Object.keys(users).length !== 0 && post.data.comments?.map((cmnt, key) => (
 
-                            <ListGroup.Item key={key}><cite>{users[cmnt.senderId].name}</cite> - {cmnt.comment}</ListGroup.Item>
+                            <ListGroup.Item key={key}><cite>{nameOf(users, cmnt.senderId)}</cite> - {cmnt.comment}</ListGroup.Item>
                         ))}
                     </ListGroup>
                 </Card>

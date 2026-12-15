@@ -16,9 +16,9 @@ import { useForm } from "react-hook-form";
 import { useHistory } from "react-router-dom";
 
 import { signupResolver } from "../../utils/validator/signupResolver";
-import { auth, db } from "../../utils/firebase";
+import { auth } from "../../utils/firebase";
+import { createUserDoc } from "../../services/users";
 import { AuthContext } from "../../components/Authentication/AuthProvider";
-import generateId from "../../utils/generateId";
 
 const Signup = () => {
   const {
@@ -39,22 +39,10 @@ const Signup = () => {
       .createUserWithEmailAndPassword(email, password)
       .then((resp) => {
         history.push("/");
-        // db.collection("users").add()
-        // Add a new document in collection "cities"
-        const id = generateId();
-        const finalDoc = {
-          name: username.toUpperCase(),
-          email: email,
-          userId: resp.user.uid,
-        }
-        console.log("ID", id);
-        console.log(finalDoc);
-        db.collection("users").add(finalDoc)
-          .then((ref) => {
-            console.log("Document successfully written!", ref.id);
-          })
+        // The profile lives at users/{uid}, so it can be read without a query.
+        createUserDoc(resp.user, username.toUpperCase())
           .catch((error) => {
-            console.error("Error writing document: ", error);
+            console.error("Error writing user profile: ", error);
           });
       })
       .catch((err) => {

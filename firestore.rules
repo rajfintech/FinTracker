@@ -1,0 +1,179 @@
+rules_version = '2';
+
+// FinTracker Firestore security rules (Phase 0).
+//
+// Principles:
+// - You must be signed in for anything.
+// - Only members can read a group.
+// - Only the people on an expense can see or change it.
+// - Payment records are never deleted: removing a transaction sets
+//   `deleted: true`, and old fields like amount, payer and split can't be
+//   rewritten after the fact.
+// Anything not listed here is denied.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function me() {
+      return request.auth.uid;
+    }
+
+    function groupMembers(groupId) {
+      return get(/databases/$(database)/documents/groups/$(groupId)).data.members;
+    }
+
+    function isGroupMember(groupId) {
+      return groupId is string
+        && exists(/databases/$(database)/documents/groups/$(groupId))
+        && me() in groupMembers(groupId);
+    }
+
+    function changed() {
+      return request.resource.data.diff(resource.data).affectedKeys();
+    }
+
+    // ---------------------------------------------------------------------
+    // Profiles. New ones live at users/{uid}; older ones have an
+    // auto-generated id and a `userId` field. Any signed-in user can read
+    // profiles, because adding someone to a group looks them up by email.
+    // ---------------------------------------------------------------------
+    match /users/{docId} {
+      allow read: if signedIn();
+
+      // users/{uid}: only you can create your own, and userId must match.
+      // Older shape (random id): userId must be you.
+      allow create: if signedIn()
+        && request.resource.data.userId == me()
+        && (docId == me() || !exists(/databases/$(database)/documents/users/$(me())));
+
+      // Only the owner can edit; the owner link can't change.
+      allow update: if signedIn()
+        && resource.data.userId == me()
+        && request.resource.data.userId == me();
+
+      allow delete: if false;
+    }
+
+    // ---------------------------------------------------------------------
+    // Groups
+    // ---------------------------------------------------------------------
+    match /groups/{groupId} {
+      allow read: if signedIn() && me() in resource.data.members;
+
+      allow create: if signedIn()
+        && request.resource.data.members is list
+        && me() in request.resource.data.members;
+
+      // Members can edit the group but can't drop themselves out of the
+      // member list by accident.
+      allow update: if signedIn()
+        && me() in resource.data.members
+        && request.resource.data.members is list
+        && me() in request.resource.data.members;
+
+      allow delete: if false;
+    }
+
+    // ---------------------------------------------------------------------
+    // Old transactions (one payer, equal split).
+    // ---------------------------------------------------------------------
+    match /transactions/{txId} {
+      function isParticipant(data) {
+        return me() in data.involved || data.paidBy == me();
+      }
+
+      allow read: if signedIn() && isParticipant(resource.data);
+
+      // You can add a transaction to a group you belong to, the payer and
+      // everyone in the split must be members, and you must be on it.
+      allow create: if signedIn()
+        && isGroupMember(request.resource.data.groupId)
+        && request.resource.data.involved is list
+        && request.resource.data.involved.size() > 0
+        && request.resource.data.involved.hasOnly(groupMembers(request.resource.data.groupId))
+        && request.resource.data.paidBy in groupMembers(request.resource.data.groupId)
+        && isParticipant(request.resource.data)
+        && request.resource.data.status == 'pending'
+        && !('deleted' in request.resource.data);
+
+      // Participants can only change who has paid and whether it is
+      // removed. Amount, payer, split and group stay as they were.
+      allow update: if signedIn()
+        && isParticipant(resource.data)
+        && changed().hasOnly(['status', 'settledShares', 'deleted', 'deletedBy', 'deletedAt'])
+        && request.resource.data.status in ['pending', 'settled']
+        // Only the payer records that someone paid them back.
+        && (!changed().hasAny(['status', 'settledShares']) || resource.data.paidBy == me())
+        && (!('settledShares' in request.resource.data)
+            || (request.resource.data.settledShares is list
+                && request.resource.data.settledShares.hasOnly(resource.data.involved)))
+        // Removing (or restoring) records who did it.
+        && (!changed().hasAny(['deleted', 'deletedBy', 'deletedAt'])
+            || (request.resource.data.deleted is bool && request.resource.data.deletedBy == me()));
+
+      // Nothing is ever erased.
+      allow delete: if false;
+    }
+
+    // ---------------------------------------------------------------------
+    // New expense records (used from Phase 1). Expenses and payments share
+    // this collection; `participantIds` is everyone who paid or owes.
+    // Sums are checked by the app and the balance engine: rules can't add
+    // up the values of a map.
+    // ---------------------------------------------------------------------
+    match /expenses/{expenseId} {
+      function validExpense(data) {
+        return data.type in ['expense', 'payment']
+          && data.totalMinor is int && data.totalMinor > 0
+          && data.paidBy is map && data.owedBy is map
+          && data.participantIds is list
+          && data.participantIds.hasAll(data.paidBy.keys())
+          && data.participantIds.hasAll(data.owedBy.keys())
+          && me() in data.participantIds
+          && (data.groupId == null
+              || (isGroupMember(data.groupId)
+                  && data.participantIds.hasOnly(groupMembers(data.groupId))));
+      }
+
+      allow read: if signedIn() && me() in resource.data.participantIds;
+
+      allow create: if signedIn()
+        && validExpense(request.resource.data)
+        && request.resource.data.createdBy == me()
+        && request.resource.data.get('deleted', false) == false;
+
+      // Only participants can edit; the creator and the link to the old
+      // record can't change. Deleting means setting `deleted: true`.
+      allow update: if signedIn()
+        && me() in resource.data.participantIds
+        && validExpense(request.resource.data)
+        && request.resource.data.createdBy == resource.data.createdBy
+        && request.resource.data.get('legacyId', null) == resource.data.get('legacyId', null);
+
+      allow delete: if false;
+    }
+
+    // ---------------------------------------------------------------------
+    // Community posts: kept as they are today. Any signed-in user can read
+    // them; you can only post as yourself, to Public or a group you're in,
+    // and only the author can edit or delete a post.
+    // ---------------------------------------------------------------------
+    match /posts/{postId} {
+      allow read: if signedIn();
+
+      allow create: if signedIn()
+        && request.resource.data.authorId == me()
+        && (request.resource.data.groupId == 'public'
+            || isGroupMember(request.resource.data.groupId));
+
+      allow update: if signedIn()
+        && resource.data.authorId == me()
+        && request.resource.data.authorId == me();
+
+      allow delete: if signedIn() && resource.data.authorId == me();
+    }
+  }
+}

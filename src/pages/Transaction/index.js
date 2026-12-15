@@ -10,10 +10,11 @@ import AddRoundedIcon from '@mui/icons-material/AddRounded';
 import { AuthContext } from "../../components/Authentication/AuthProvider";
 import { DataContext } from "../../components/Authentication/DataProvider";
 import Loader from "../../components/Loader";
+import { nameOf } from "../../services/users";
 
 const Transaction = () => {
     const { user } = useContext(AuthContext)
-    const { groups, transactions, users, requestTransactions, setRequestTransactions } = useContext(DataContext)
+    const { groups, transactionsLoading, users, requestTransactions, setRequestTransactions } = useContext(DataContext)
     const [currentGroup, setCurrentGroup] = useState({});
     const [involved, setInvolved] = useState([]);
     const [filters, setFilters] = useState({ groupId: '', userId: '' });
@@ -105,19 +106,16 @@ const Transaction = () => {
     const handleChange = (event) => {
         const payerId = event.target.value;
         setPayerId(payerId)
+        // The payer's own checkbox is disabled, so make sure they are counted.
+        if (payerId) setInvolved((prev) => (prev.includes(payerId) ? prev : [...prev, payerId]));
     };
+    // Bug 6: build a new array instead of pushing into the one React already
+    // holds, so the checkboxes re-render when ticked.
     const handleInvolved = (e) => {
-        const value = e.target.value;
-        console.log(value);
-        if (!e.target.checked) {
-            const prev = involved.filter(val => value !== val)
-            setInvolved(prev)
-        }
-        if (e.target.checked) {
-            const prev = involved;
-            prev.push(value)
-            setInvolved(prev)
-        }
+        const { value, checked } = e.target;
+        setInvolved((prev) => (checked
+            ? (prev.includes(value) ? prev : [...prev, value])
+            : prev.filter((val) => val !== value)));
     }
     useEffect(() => {
         if (Object.keys(currentGroup).length !== 0) setInvolved(currentGroup.data.members)
@@ -149,7 +147,7 @@ const Transaction = () => {
                             <Select name='user' placeholder='Select a user' >
                                 {Object.keys(users).length !== 0 && Object.keys(users)?.map((memberId) => {
                                     if (memberId !== user.uid)
-                                        return (<option key={memberId} value={memberId}>{users[memberId].name}</option>)
+                                        return (<option key={memberId} value={memberId}>{nameOf(users, memberId)}</option>)
                                     else return null
                                 })}
                             </Select>
@@ -259,7 +257,7 @@ const Transaction = () => {
                             /> */}
                             <Select isInvalid={errors.payer} onChangeCapture={handleChange} name='payer' placeholder='Select payer' {...register("payer")} >
                                 {Object.keys(users).length !== 0 && Object.keys(currentGroup).length !== 0 && currentGroup.data.members?.map((memberId) => (
-                                    <option key={memberId} value={memberId}>{users[memberId].name}</option>
+                                    <option key={memberId} value={memberId}>{nameOf(users, memberId)}</option>
                                 ))}
                             </Select>
                             <FormErrorMessage>
@@ -284,7 +282,7 @@ const Transaction = () => {
                                             value={memberId}
                                             placeholder={"Enter email to add"}
                                         />
-                                        {users[memberId].name}
+                                        {nameOf(users, memberId)}
                                         {/* <Checkbox isDisabled={memberId === payerId} key={users[memberId].userId} value={users[memberId].userId}>{users[memberId].name}</Checkbox> */}
                                     </FormLabel>
                                 ))}
@@ -311,7 +309,7 @@ const Transaction = () => {
                 </form>
             </Modal>
 
-            {transactions.length === 0 || Object.keys(users).length === 0 ? <Loader /> : (
+            {transactionsLoading ? <Loader /> : (
                 <TransactionTable id={filters.userId} group={filters.groupId} />
             )}
         </Container>
