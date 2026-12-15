@@ -1,108 +1,103 @@
-import React, { createContext, useContext, useEffect, useState } from 'react'
+import React, { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import { AuthContext } from './AuthProvider';
 import { db } from '../../utils/firebase';
+import { getUsersByIds } from '../../services/users';
+import { isActiveTransaction } from '../../lib/legacyTransactions';
 
 export const DataContext = createContext();
 export const DataProvider = ({ children }) => {
     const { user } = useContext(AuthContext);
     const [groups, setGroups] = useState([]);
-    const [currentGroup, setCurrentGroup] = useState('');
+    const [groupsLoading, setGroupsLoading] = useState(true);
     const [transactions, setTransactions] = useState([]);
-    const [friends, setFriends] = useState([]);
+    const [transactionsLoading, setTransactionsLoading] = useState(true);
     const [users, setUsers] = useState({});
     const [requestGroups, setRequestGroups] = useState(true);
     const [requestTransactions, setRequestTransactions] = useState(true);
     const [requestUsers, setRequestUsers] = useState(true);
+
     useEffect(() => {
+        let active = true;
         const temp = [];
-        // const tempFriends = []
         db.collection("transactions")
             .where("involved", "array-contains", user.uid)
             .get()
             .then((querySnapshot) => {
                 querySnapshot.forEach((doc) => {
-                    // console.log(doc.id, " => ", doc.data());
-                    const id = doc.id;
-                    const data = doc.data();
-                    const finalTransaction = {
-                        id,
-                        data,
-                    }
-                    // data.involved.forEach(personId => {
-                    //     if (tempFriends.includes(personId)) { }
-                    //     else tempFriends.push(personId)
-                    // });
-                    temp.push(finalTransaction);
+                    const finalTransaction = { id: doc.id, data: doc.data() };
+                    // Removed transactions are kept in Firestore but hidden here.
+                    if (isActiveTransaction(finalTransaction)) temp.push(finalTransaction);
                 })
             })
             .catch((error) => {
                 console.log("Error getting documents: ", error);
             })
             .finally(() => {
-                // setFriends(tempFriends);
-                setTransactions(temp);
+                if (active) {
+                    setTransactions(temp);
+                    setTransactionsLoading(false);
+                }
             });
-
-
+        return () => { active = false; };
     }, [user, requestTransactions]);
+
     useEffect(() => {
-        const temp = {}
-        if (friends.length) db.collection("users")
-            .where("userId", "in", friends)
-            .get()
-            .then((querySnapshot) => {
-                querySnapshot.forEach((doc) => {
-                    // doc.data() is never undefined for query doc snapshots
-                    // console.log(doc.id, " => ", doc.data());
-                    const data = doc.data();
-                    const dataWithAmt = { ...data, amount: 0 };
-                    temp[data.userId] = dataWithAmt;
-                    // setUsers((prevUsers) => {
-                    //     return { ...prevUsers, [id]: dataWithAmt, }
-                    // })
-                });
-            })
-            .catch((error) => {
-                console.log("Error getting documents: ", error);
-            })
-            .finally(() => {
-                setUsers(temp)
-                // setLoading(false)
-            })
-    }, [friends, requestUsers]);
-    useEffect(() => {
+        let active = true;
         const temp = [];
-        const tempFriends = []
         db.collection("groups")
             .where("members", "array-contains", user.uid)
             .get()
             .then((data) => {
                 data.forEach((doc) => {
-                    // doc.data() is never undefined for query doc snapshots
                     temp.push({ id: doc.id, data: doc.data() });
-                    const data = doc.data();
-                    data.members.forEach(personId => {
-                        if (tempFriends.includes(personId)) { }
-                        else tempFriends.push(personId)
-                    });
                 });
             })
             .catch((error) => {
                 console.log("Error getting documents: ", error);
             })
             .finally(() => {
-                setFriends(tempFriends);
-                setGroups(temp)
+                if (active) {
+                    setGroups(temp)
+                    setGroupsLoading(false)
+                }
             });
+        return () => { active = false; };
     }, [user, requestGroups]);
+
+    // Everyone in your groups, plus anyone on your transactions.
+    const friendIds = useMemo(() => {
+        const ids = new Set([user.uid]);
+        groups.forEach((group) => (group.data.members || []).forEach((id) => ids.add(id)));
+        transactions.forEach((tx) => {
+            (tx.data.involved || []).forEach((id) => ids.add(id));
+            if (tx.data.paidBy) ids.add(tx.data.paidBy);
+        });
+        return Array.from(ids).sort();
+    }, [user, groups, transactions]);
+    const friendKey = friendIds.join(",");
+
+    useEffect(() => {
+        let active = true;
+        // Batched lookups, so groups with more than 10 people still load every name.
+        getUsersByIds(friendKey ? friendKey.split(",") : [])
+            .then((found) => {
+                if (active) setUsers(found);
+            })
+            .catch((error) => {
+                console.log("Error getting documents: ", error);
+            });
+        return () => { active = false; };
+    }, [friendKey, requestUsers]);
 
     return (
         <DataContext.Provider value={{
             groups,
+            groupsLoading,
             setGroups,
             requestGroups,
             setRequestGroups,
             transactions,
+            transactionsLoading,
             setTransactions,
             requestTransactions,
             setRequestTransactions,
@@ -110,8 +105,6 @@ export const DataProvider = ({ children }) => {
             setUsers,
             requestUsers,
             setRequestUsers,
-            currentGroup,
-            setCurrentGroup
         }} >
             {children}
         </DataContext.Provider>

@@ -1,4 +1,4 @@
-import { useContext, useEffect, useState } from "react";
+import { useContext, useEffect, useMemo, useState } from "react";
 import { FormControl, FormLabel, FormErrorMessage, Input, Box, Heading, Select, Stack, useToast } from "@chakra-ui/react";
 import { Button, Container, Modal } from "react-bootstrap";
 import { useForm } from "react-hook-form";
@@ -8,12 +8,15 @@ import GroupTable from "../../../components/GroupTable";
 import { useParams } from "react-router-dom";
 import AddRoundedIcon from '@mui/icons-material/AddRounded';
 import { DataContext } from "../../../components/Authentication/DataProvider";
+import { nameOf } from "../../../services/users";
 
 const GroupTransaction = () => {
     const { id } = useParams();
 
-    const { currentGroup, users, groups } = useContext(DataContext);
-    const [currentGroupData, setCurrentGroupData] = useState({});
+    const { users, groups } = useContext(DataContext);
+    // Bug 8: find the group by the id in the address, not by its title, so two
+    // groups with the same name can't be mixed up and a page reload still works.
+    const currentGroupData = useMemo(() => groups.find((group) => group.id === id) || {}, [groups, id]);
     const [payerId, setPayerId] = useState('')
     const [involved, setInvolved] = useState([])
     const [showAdd, setShowAdd] = useState(false);
@@ -72,30 +75,17 @@ const GroupTransaction = () => {
     const handleChange = (event) => {
         const payerId = event.target.value;
         setPayerId(payerId)
+        // The payer's own checkbox is disabled, so make sure they are counted.
+        if (payerId) setInvolved((prev) => (prev.includes(payerId) ? prev : [...prev, payerId]));
     };
+    // Bug 6: build a new array instead of pushing into the one React already
+    // holds, so the checkboxes re-render when ticked.
     const handleInvolved = (e) => {
-        const value = e.target.value;
-        if (!e.target.checked) {
-            const prev = involved.filter(val => value !== val)
-            setInvolved(prev)
-        }
-        if (e.target.checked) {
-            const prev = involved;
-            prev.push(value)
-            setInvolved(prev)
-        }
+        const { value, checked } = e.target;
+        setInvolved((prev) => (checked
+            ? (prev.includes(value) ? prev : [...prev, value])
+            : prev.filter((val) => val !== value)));
     }
-    useEffect(() => {
-        if (currentGroup && (groups.length !== 0)) {
-            let temp;
-            groups.forEach(group => {
-                if (group.data.title === currentGroup) {
-                    temp = group
-                }
-            });
-            setCurrentGroupData(temp)
-        }
-    }, [currentGroup, groups]);
     useEffect(() => {
         if (Object.keys(currentGroupData).length !== 0) {
             setInvolved(currentGroupData.data.members)
@@ -106,7 +96,7 @@ const GroupTransaction = () => {
 
     return (
         <Container style={{ width: "80%" }}>
-            <Heading display={"inline-block"} margin={'2%'}>{currentGroup}</Heading>
+            <Heading display={"inline-block"} margin={'2%'}>{currentGroupData.data ? currentGroupData.data.title : ''}</Heading>
             <Button variant="dark" style={{ float: "right", margin: "10px", borderRadius: "50%", backgroundColor: "black", height: "50px", width: "50px", color: '#04bef8' }} onClick={handleShowAdd}>
                 <AddRoundedIcon />
             </Button>
@@ -171,7 +161,7 @@ const GroupTransaction = () => {
                             <FormLabel htmlFor="payer">Paid By:</FormLabel>
                             <Select isInvalid={errors.payer} onChangeCapture={handleChange} name='payer' placeholder='Select payer' {...register("payer")} >
                                 {Object.keys(currentGroupData).length !== 0 && Object.keys(users).length !== 0 && currentGroupData.data.members?.map((memberId) => (
-                                    <option key={memberId} value={memberId}>{users[memberId].name}</option>
+                                    <option key={memberId} value={memberId}>{nameOf(users, memberId)}</option>
                                 ))}
                             </Select>
                             <FormErrorMessage>
@@ -192,7 +182,7 @@ const GroupTransaction = () => {
                                             value={memberId}
                                             placeholder={"Enter email to add"}
                                         />
-                                        {users[memberId].name}
+                                        {nameOf(users, memberId)}
                                     </FormLabel>
                                 ))}
 

@@ -7,7 +7,7 @@ import { useEffect } from 'react';
 import { DataContext } from '../../../components/Authentication/DataProvider';
 
 const GroupCard = ({ id, data, color, colorss }) => {
-    const { currentGroup, setCurrentGroup, users } = useContext(DataContext);
+    const { users } = useContext(DataContext);
     const { title, desc, days, members } = data;
 
     const [membersName, setMembersName] = useState([]);
@@ -22,11 +22,6 @@ const GroupCard = ({ id, data, color, colorss }) => {
         }
 
     }, [members, users]);
-    // const [currentGroup, setCurrentGroup] = useState('');
-    const handleGroup = () => {
-        setCurrentGroup(title)
-        console.log(currentGroup);
-    }
     return (
         <Container fluid>
 
@@ -51,7 +46,7 @@ const GroupCard = ({ id, data, color, colorss }) => {
                         <p style={{ fontSize: "2rem", display: "inline-block" }}> {title} <Badge borderRadius={'50px'} color={'black'} border={`1px solid black`} variant='outline' colorScheme={'black'}>{days} Days Trip</Badge></p>
                         <p style={{ fontSize: "1.5rem", display: "inline-block" }}>{desc}</p>
                     </div>
-                    <Link onClick={handleGroup} to={`/transaction/group/${id}`} style={{ fontSize: '1.5rem' }}>
+                    <Link to={`/transaction/group/${id}`} style={{ fontSize: '1.5rem' }}>
                         Details
                         <LaunchRounded fontSize='1.5rem' />
                     </Link>
