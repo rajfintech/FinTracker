@@ -1,0 +1,13 @@
+{
+  "name": "fintracker-firestore-rules-tests",
+  "private": true,
+  "description": "Tests for firestore.rules, run against the local Firestore emulator. Never touches the live project.",
+  "scripts": {
+    "test": "firebase emulators:exec --only firestore --project demo-fintracker \"node --test rules.test.mjs\""
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^4.0.1",
+    "firebase": "^11.0.0",
+    "firebase-tools": "^14.0.0"
+  }
+}
