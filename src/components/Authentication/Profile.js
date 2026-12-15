@@ -1,6 +1,6 @@
 import { useContext, useEffect, useState } from "react";
 import { Dropdown, ButtonGroup, NavLink } from "react-bootstrap";
-import { db } from "../../utils/firebase";
+import { getUserProfile } from "../../services/users";
 import { AuthContext } from "./AuthProvider";
 import { Avatar } from "@chakra-ui/react";
 
@@ -8,29 +8,16 @@ const Profile = () => {
     const [userData, setUserData] = useState([]);
     const { user, logout } = useContext(AuthContext);
     useEffect(() => {
-        const arr = [];
-        db.collection("users")
-            .where("email", "==", user.email)
-            .get()
-            .then((querySnapshot) => {
-                querySnapshot.forEach((doc) => {
-                    // doc.data() is never undefined for query doc snapshots
-                    console.log(doc.id, " => ", doc.data());
-                    const res = {
-                        id: doc.id,
-                        data: doc.data(),
-                    }
-                    arr.push(res)
-                });
-
+        let active = true;
+        // One profile per person, read from users/{uid} (or the older document).
+        getUserProfile(user.uid)
+            .then((profile) => {
+                if (active) setUserData(profile ? [{ id: user.uid, data: profile }] : []);
             })
             .catch((error) => {
                 console.log("Error getting documents: ", error);
-            })
-            .finally(() => {
-                setUserData(arr)
-                console.log("data", arr)
-            })
+            });
+        return () => { active = false; };
     }, [user])
 
     return (

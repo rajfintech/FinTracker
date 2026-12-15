@@ -1,6 +1,7 @@
 import { useEffect, useState, createContext } from "react";
 import { useHistory } from "react-router-dom"
 import { auth } from "../../utils/firebase";
+import { ensureUserDoc } from "../../services/users";
 
 export const AuthContext = createContext(null);
 
@@ -9,9 +10,10 @@ export const AuthProvider = ({ children }) => {
   const history = useHistory();
 
   useEffect(() => {
-    auth.onAuthStateChanged((user) => {
-      console.log("user:",user)
+    return auth.onAuthStateChanged((user) => {
       setUser(user);
+      // Copies an older profile to users/{uid} the first time; never edits the old one.
+      if (user) ensureUserDoc(user).catch((error) => console.error("Error checking user profile: ", error));
     });
   }, []);
 

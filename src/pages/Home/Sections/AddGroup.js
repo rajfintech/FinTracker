@@ -3,6 +3,7 @@ import { FormControl, FormLabel, FormErrorMessage, Input, Box, useToast } from "
 import { Button, Modal } from 'react-bootstrap';
 import { useForm } from 'react-hook-form';
 import { db } from '../../../utils/firebase'
+import { findUsersByEmail } from '../../../services/users';
 import { addGroupResolver } from '../../../utils/validator/addGroupResolver';
 import ListMail from './ListMail';
 import { AuthContext } from '../../../components/Authentication/AuthProvider';
@@ -30,35 +31,24 @@ const AddGroup = (props) => {
     } = useForm({ resolver: addGroupResolver });
 
     const getUserByEmail = () => {
-        db.collection("users")
-            .where("email", "==", currEmail)
-            .get()
-            .then((data) => {
-                if (data.size === 0) {
+        // One result per person, even when both an old and a users/{uid} profile exist.
+        findUsersByEmail(currEmail)
+            .then((found) => {
+                if (found.length === 0) {
                     setError('involved', { type: 'custom', message: 'Account not found' });
-                } else {
-                    data.forEach((doc) => {
-                        // doc.data() is never undefined for query doc snapshots
-                        console.log(doc.id, " => ", doc.data());
-                        // Check if user already exists in mails array before adding
-                        const userData = doc.data();
-                        const isUserExist = mails.some(mail => mail.userId === userData.userId);
-                        
-                        if (!isUserExist) {
-                            setMails(prevMails => [...prevMails, userData]);
-                        } else {
-                            setError('involved', { type: 'custom', message: 'User already added' });
-                        }
-                    });
-                    // Clear the email input when user is found
-                    setCurrEmail('');
+                    return;
                 }
+                const userData = found[0];
+                if (userData.userId === user.uid || mails.some(mail => mail.userId === userData.userId)) {
+                    setError('involved', { type: 'custom', message: 'User already added' });
+                    return;
+                }
+                setMails(prevMails => [...prevMails, userData]);
+                // Clear the email input when user is found
+                setCurrEmail('');
             })
             .catch((error) => {
                 console.log("Error getting documents: ", error);
-            })
-            .finally(() => {
-                console.log("Group members", mails);
             });
     }
 
